@@ -21,62 +21,43 @@
 
 원본 CSV는 데이콘의 각 데이터 탭에서 계정 접근 권한과 이용 조건을 확인해 확보합니다. 2026년 12월 7일 확인 시 예선 다운로드는 로그인이 필요했고 본선은 다운로드 기간이 종료되어 있었습니다. 이 저장소의 재구현 모델은 원본 데이터로 평가하기 전입니다.
 
-## 모델링 비교
+## 모델링 노트북
 
-| 접근 | 코드와 검증 |
-| --- | --- |
-| 공식 베이스라인 재구현 | `baseline` · 예선 RandomForest, 본선 Decision Tree |
-| CatBoost 직접 분류 | `direct` · 센서와 라인·제품의 범주를 사용해 등급 예측 |
-| 회귀 → 분류 스태킹 | `stack` · Out-of-Fold 품질 추정값을 등급 분류에 추가 |
-| 예선 Private 1위에서 착안한 실험 | `COMPARE_HYBRID = True` · 전체 회귀의 등급 변환과 두 라인 특화 분류기를 적용한 결과 비교 |
+각 노트북은 **데이터 로드 → 전처리 → 학습 → 검증 → 테스트 추론 → 제출 CSV 저장** 순으로 위에서부터 실행합니다. 같은 대회 데이터에서는 동일한 층화 검증 분할(25%, seed 42)을 사용해 결과를 비교합니다.
 
-베이스라인부터 같은 층화 홀드아웃에서 비교합니다. 검증 결과는 Macro-F1, 클래스별 Recall과 표본 수, 혼동행렬로 확인합니다. [공식 코드·1위 팀 풀이와 모델링 인사이트](docs/modeling.md)
-
-## 품질 검토 Agent
-
-학습 코드는 `validation.json`, `predictions.csv`, `submission.csv`를 생성합니다. Agent는 실행 명령에 따라 로컬 결과를 읽고, 사용한 도구 목록(`tool_trace`)과 판단 근거를 JSON으로 반환합니다.
-
-| 명령 | 근거 | 결과 |
+| 버전 | 모델링·전처리 | 비교할 점 |
 | --- | --- | --- |
-| `summary` | 검증 보고서 | 비교 모델별 Macro-F1과 클래스별 Recall·혼동행렬 |
-| `group` | 라인 또는 제품 코드별 검증 통계 | 건수, 등급별 표본 수, 관측되지 않은 등급 |
-| `product` | 제품별 예측 등급과 모델 점수 | 기준 미달·초과 예측 또는 낮은 모델 점수에 대한 검토 플래그 |
+| [01. Baseline](notebooks/01_baseline.ipynb) | 예선 RandomForest / 본선 Decision Tree, 결측 0 대체 | 단계별 공식 기준 모델의 성능 |
+| [02. CatBoost](notebooks/02_catboost.ipynb) | 센서 결측을 유지하고 라인·제품 코드를 범주형으로 처리 | 최소 전처리에서의 직접 분류 성능 |
+| [03. 라인별 전처리](notebooks/03_line_preprocessing.ipynb) | 라인별 결측률을 확인하고 같은 라인의 학습 중앙값으로 대체 | 02와 동일한 CatBoost에서 전처리의 영향 |
+| [04. 회귀·분류 스태킹](notebooks/04_regression_classification_stack.ipynb) | 02의 입력에 Out-of-Fold 품질 회귀 추정값을 추가 | 품질 추정값이 0·2 Recall과 혼동행렬에 미치는 영향 |
+| [05. 예선 1위 풀이 응용](notebooks/05_online_line_specialist.ipynb) | 전역 회귀를 등급화하고 두 라인만 별도 분류기로 예측 | 대상 라인의 별도 모델 적용 전후 성능 |
 
-Agent는 규칙 기반으로 조회와 판단을 연결합니다. 제품별 점수가 기본 임계값 0.70보다 낮거나 등급이 0·2로 예측되면 `review_required`를 반환합니다. 점수에는 확률 보정을 적용하기 전의 모델 출력을 사용합니다. `no_flag`는 현재 검토 규칙에 해당하는 사유가 없음을 의미합니다. 출하와 품질 판정은 담당자가 결정합니다.
+공식 코드와 1위 팀이 사용한 방법, 재구현 과정에서 선택한 조건은 [모델링 노트](docs/modeling.md)에서 확인할 수 있습니다.
 
 ## 원본 CSV로 실행
 
-Python 3.10 이상이 필요합니다. 이용 조건상 사용할 수 있는 단계의 `train.csv`와 `test.csv`를 `data/<대회번호>/`에 둡니다. 제출 양식이 있으면 같은 경로에 `sample_submission.csv`도 둡니다.
+Python 3.10 이상 환경에서 `python -m pip install -r requirements.txt`로 학습 패키지를 준비합니다. Jupyter 환경에서 원하는 노트북을 열고 단계별 `train.csv`, `test.csv`를 `data/<대회번호>/`에 둡니다. `sample_submission.csv`가 있으면 같이 둡니다.
 
-[`quality_model.py`](quality_model.py) 상단의 **실험 설정**을 바꾼 뒤 `# %%` 셀을 위에서부터 실행합니다.
+1. 01–04 노트북의 `PHASE`를 예선 `"236055"` 또는 본선 `"236080"`으로 설정합니다. 05는 예선 데이터로 실행합니다.
+2. 위에서부터 모든 셀을 실행합니다. 원본 평가 결과는 `runs/<대회번호>/<노트북 이름>/`에 저장됩니다.
+3. 각 폴더의 `validation.json`에서 Macro-F1, 클래스별 Recall과 표본 수, 혼동행렬을 확인합니다. `submission.csv`는 제출 양식의 제품 ID 순서를 따릅니다. 제출 양식이 없으면 `test.csv`의 순서로 저장됩니다.
 
-| 설정 | 값 |
-| --- | --- |
-| `PHASE` | 예선은 `"236055"`, 본선은 `"236080"` |
-| `DATA_DIR`, `OUTPUT_DIR` | 기본값은 `data/<대회번호>`, `runs/<대회번호>` |
-| `SUBMISSION_MODEL` | `"baseline"`, `"direct"`, `"stack"` 중 제출에 사용할 모델 |
-| `COMPARE_HYBRID` | 예선의 회귀 경계와 라인 특화 비교를 추가하려면 `True` |
-| `ITERATIONS` | CatBoost 학습 반복 횟수 |
+## 품질 검토 Agent
 
-세 모델의 검증 결과가 함께 기록됩니다. 파일 전체를 순서대로 실행할 때는 저장소 루트에서 다음 명령을 사용합니다.
+Agent는 노트북이 저장한 검증 JSON과 제품별 예측 점수를 조회합니다. 01–04의 결과에서 **요약, 라인·제품 코드별 검증 통계, 제품별 검토 사유**를 확인할 수 있습니다. 05는 모델 비교와 라인 통계를 기록합니다.
 
 ```bash
-python -m pip install -r requirements.txt
-python quality_model.py
+python quality_agent.py --artifacts runs/236055/02_catboost summary
+python quality_agent.py --artifacts runs/236055/02_catboost group LINE T050304
+python quality_agent.py --artifacts runs/236055/02_catboost product "<PRODUCT_ID>"
 ```
 
-학습을 마친 뒤 예선 결과에서 모델 비교 요약과 라인별 검증 통계를 조회할 수 있습니다. 제품 조회 시에는 `predictions.csv`에 있는 제품 ID를 입력합니다.
-
-```bash
-python quality_agent.py --artifacts runs/236055 summary
-python quality_agent.py --artifacts runs/236055 group LINE T050304
-python quality_agent.py --artifacts runs/236055 product "<PRODUCT_ID>"
-```
-
-`submission.csv`는 제출 양식이 있으면 `PRODUCT_ID`로 정렬을 맞추고, 양식이 없으면 테스트 파일 순서로 기록합니다. 원본 데이터, 압축 파일과 실행 결과 경로는 Git에서 제외합니다.
+제품이 0·2로 예측되거나 모델 점수가 0.70보다 낮으면 `review_required`로 표시합니다. Agent는 확률 보정 전 모델 점수를 사용하며, 검토 사유와 조회 근거를 JSON으로 반환합니다.
 
 ## 코드
 
-- [`quality_model.py`](quality_model.py) · 입력 확인, 분류와 스태킹, 검증·추론 결과 저장
-- [`reference_models.py`](reference_models.py) · 단계별 기준 모델과 예선 라인 특화 비교
-- [`quality_agent.py`](quality_agent.py) · 성능 비교, 그룹별 조회와 제품별 검토 플래그
+- [`modeling_utils.py`](modeling_utils.py) · 데이터 확인, 공통 분할, OOF 학습, 평가·제출 처리
+- [`reference_models.py`](reference_models.py) · 단계별 기준 모델과 예선 라인 특화 모델
+- [`quality_agent.py`](quality_agent.py) · 검증 리포트와 제품별 예측 근거 조회
+- [`quality_model.py`](quality_model.py) · 여러 기준 모델의 통합 비교 스크립트

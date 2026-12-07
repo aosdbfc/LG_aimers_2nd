@@ -30,17 +30,19 @@
 
 본선 1위는 **노아의방주**이며 리더보드 최종 점수는 **0.71377**입니다. 팀은 공식 인터뷰에서 Macro-F1과 예선에서의 순위 변동을 고려해 클래스 0·2의 예측을 중점적으로 검토했다고 설명했습니다. 이 문서에서 원본 코드 수준으로 검토한 1위 풀이는 예선 위기주도학습의 공개 노트북입니다. 본선 우승팀의 모델 구성·전처리는 확보한 자료에서 확인되지 않았습니다. [본선 리더보드](https://dacon.io/competitions/official/236080/leaderboard) · [수상 발표](https://dacon.io/competitions/official/236080/talkboard/408032) · [우승팀 인터뷰](https://dacon.io/competitions/official/236080/talkboard/409393)
 
-## 4. 현재 저장소의 비교 실험
+## 4. 노트북별 비교 실험
 
-| 실험 | 확인할 질문 | 구현 |
+| 노트북 | 비교 질문 | 검증 결과 키 |
 | --- | --- | --- |
-| `baseline` | 단계별 공식 모델을 공통 검증 조건에서 평가하면 어떤가? | [기준 모델](../reference_models.py) |
-| `direct` | 공정 결측과 라인·제품 범주를 CatBoost로 처리하면 어떤가? | [학습 파이프라인](../quality_model.py) |
-| `stack` | Out-of-Fold 품질 예측을 분류 입력에 더하면 `direct` 대비 어느 등급에서 달라지는가? | [학습 파이프라인](../quality_model.py) |
-| `quality_threshold` | 연속 품질 예측을 학습 데이터의 두 경계로 등급화하면 어떤가? | [라인 특화 비교](../reference_models.py) |
-| `line_hybrid` | 동일 회귀 모델을 사용하면서 두 라인만 별도 분류기로 바꾸면 해당 라인에서 무엇이 개선되는가? | [라인 특화 비교](../reference_models.py) |
+| [01. Baseline](../notebooks/01_baseline.ipynb) | 단계별 공식 모델은 같은 검증 조건에서 어느 정도인가? | `baseline` |
+| [02. CatBoost](../notebooks/02_catboost.ipynb) | 결측을 유지하고 라인·제품 범주를 CatBoost에 주면 어떤가? | `direct` |
+| [03. 라인별 전처리](../notebooks/03_line_preprocessing.ipynb) | 02와 같은 모델에서 라인별 중앙값 대체의 영향은? | `line_preprocessed` |
+| [04. 회귀·분류 스태킹](../notebooks/04_regression_classification_stack.ipynb) | 02와 같은 입력에 OOF 품질 추정값을 더하면 어느 등급에서 달라지는가? | `stack` |
+| [05. 예선 라인 특화](../notebooks/05_online_line_specialist.ipynb) | 같은 회귀 모델을 쓰고 두 라인만 별도 분류기로 바꾸면 어떤가? | `quality_threshold`, `line_hybrid` |
 
-`quality_model.py`에서 `COMPARE_HYBRID = True`로 설정하면 예선의 마지막 두 실험을 같은 검증셋에서 추가로 비교합니다. 재구현에서는 두 라인 중 한 곳 이상에서 학습 행의 50% 이상 관측되며 값이 변하는 변수를 선택합니다. 원본은 특정 결측 패턴별 관측 센서를 합쳐 후보를 만들었습니다. 시각 파생변수와 모델 설정도 현재 파이프라인의 설정을 따릅니다. `validation.json`에는 전체 결과와 두 라인 각각의 표본 수, 클래스별 Recall, 혼동행렬을 기록합니다.
+01–04는 센서와 라인·제품 정보를 입력으로 사용합니다. 03의 대체값은 단계별 학습 행에서만 계산하며, 해당 라인의 관측값이 없으면 전체 학습 구간의 중앙값을 사용합니다. 03과 04를 각각 02에 비교하면 라인별 대체와 품질 추정값 추가의 효과를 따로 볼 수 있습니다.
+
+05는 예선의 시간·요일 파생변수를 추가로 사용합니다. 재구현의 별도 분류기는 대상 두 라인 중 한 곳 이상에서 학습 행의 50% 이상 관측되며 값이 변하는 변수를 사용합니다. 원본은 특정 결측 패턴별 관측 센서를 합쳐 후보를 만들었습니다. 05의 두 모델은 같은 검증셋에서 비교하며 `validation.json`에 전체 결과와 대상 라인 각각의 표본 수, 클래스별 Recall, 혼동행렬을 기록합니다.
 
 ### 분석 인사이트
 
