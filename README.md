@@ -8,7 +8,7 @@
 - **가설과 분석** · 생산 라인과 제품 코드에 따라 센서값의 분포가 달라질 수 있다는 가설을 세우고, `LINE`과 `PRODUCT_CODE`별 분포를 비교했습니다.
 - **모델링** · CatBoost를 사용해 품질 등급을 분류하고, 연속형 품질 수치 `Y_Quality`의 회귀 예측을 분류 입력에 결합하는 방법을 검토했습니다.
 
-아래 학습 코드, 합성 실험과 Agent는 대회 경험을 바탕으로 재구현한 포트폴리오입니다.
+아래 학습 코드와 품질 검토 Agent는 대회 경험을 바탕으로 재구현했습니다.
 
 ## 데이터와 평가
 
@@ -19,7 +19,7 @@
 
 두 단계 모두 목표값은 `Y_Class`입니다. 공통 입력은 `LINE`, `PRODUCT_CODE`, 비식별 공정 변수입니다. 대회 분류 지표인 **Macro-F1**은 세 등급의 F1을 같은 비중으로 평균합니다. 검증 결과에 클래스별 Recall, 표본 수, 혼동행렬도 함께 저장합니다. [공식 평가 규칙](https://dacon.io/competitions/official/236055/overview/rules)
 
-원본 CSV는 데이콘의 각 데이터 탭에서 계정 접근 권한과 이용 조건을 확인해 확보합니다. 2026년 12월 7일 확인 시 예선 다운로드는 로그인이 필요했고 본선은 다운로드 기간이 종료되어 있었습니다. 이 저장소의 데모는 코드에서 생성한 합성 데이터로 실행됩니다.
+원본 CSV는 데이콘의 각 데이터 탭에서 계정 접근 권한과 이용 조건을 확인해 확보합니다. 2026년 12월 7일 확인 시 예선 다운로드는 로그인이 필요했고 본선은 다운로드 기간이 종료되어 있었습니다. 이 저장소의 재구현 모델은 원본 데이터로 평가하기 전입니다.
 
 ## 학습과 검증
 
@@ -42,38 +42,22 @@
 
 Agent는 규칙 기반으로 조회와 판단을 연결합니다. 제품별 점수가 기본 임계값 0.70보다 낮거나 등급이 0·2로 예측되면 `review_required`를 반환합니다. 점수에는 확률 보정을 적용하기 전의 모델 출력을 사용합니다. `no_flag`는 현재 검토 규칙에 해당하는 사유가 없음을 의미합니다. 출하와 품질 판정은 담당자가 결정합니다.
 
-## 빠른 실행
+## 원본 CSV로 실행
 
-Python 3.10 이상이 필요합니다. 합성 데모는 API 키나 대회 데이터 없이 실행됩니다.
+Python 3.10 이상이 필요합니다. 이용 조건상 사용할 수 있는 단계의 `train.csv`와 `test.csv`를 `data/<대회번호>/`에 둡니다. 단계별 입력 스키마를 따르며 데이터는 로컬 경로에서 읽습니다.
 
 ```bash
 python -m pip install -r requirements.txt
-python quality_model.py --phase 236055 --demo --out runs/demo-236055
-python quality_model.py --phase 236080 --demo --model stack --out runs/demo-236080
-
-python quality_agent.py --artifacts runs/demo-236055 summary
-python quality_agent.py --artifacts runs/demo-236055 group LINE DEMO-L1
-python quality_agent.py --artifacts runs/demo-236055 product DEMO-0541
-```
-
-`DEMO-0541` 예제에서는 예측 등급이 1이지만 모델 점수가 약 0.592여서 `low_model_score`와 `review_required`가 반환됩니다.
-
-### 합성 데모 실행 결과
-
-| 데모 형식 | 직접 분류 Macro-F1 | 회귀 → 분류 Macro-F1 |
-| --- | ---: | ---: |
-| 온라인 예선 형태 (`236055`) | 0.5611 | 0.6289 |
-| 오프라인 본선 형태 (`236080`) | 0.5932 | 0.7301 |
-
-단계별로 생성한 공정 변수 24개의 합성 데이터에서 학습 540행 중 135행을 검증에 사용했습니다. 두 실험의 합성 표본은 서로 다릅니다. 표의 점수는 각각의 데모 안에서 모델 흐름을 확인한 결과이며, 공식 리더보드 점수와 실제 데이터 검증 결과는 별도입니다.
-
-### 원본 CSV로 실행
-
-이용 조건상 사용할 수 있는 단계의 `train.csv`와 `test.csv`를 `data/<대회번호>/`에 둡니다. 단계별 입력 스키마를 따르며 데이터는 로컬 경로에서 읽습니다.
-
-```bash
 python quality_model.py --phase 236055 --data-dir data/236055 --out runs/236055
 python quality_model.py --phase 236080 --data-dir data/236080 --out runs/236080 --model stack
+```
+
+학습을 마친 뒤 예선 결과에서 모델 비교 요약과 라인별 검증 통계를 조회할 수 있습니다. 제품 조회 시에는 `predictions.csv`에 있는 제품 ID를 입력합니다.
+
+```bash
+python quality_agent.py --artifacts runs/236055 summary
+python quality_agent.py --artifacts runs/236055 group LINE T050304
+python quality_agent.py --artifacts runs/236055 product "<PRODUCT_ID>"
 ```
 
 `submission.csv`는 테스트 파일 순서로 `PRODUCT_ID`, `Y_Class`를 기록합니다. 원본 데이터, 압축 파일과 실행 결과 경로는 Git에서 제외합니다.
