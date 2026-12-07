@@ -21,14 +21,16 @@
 
 원본 CSV는 데이콘의 각 데이터 탭에서 계정 접근 권한과 이용 조건을 확인해 확보합니다. 2026년 12월 7일 확인 시 예선 다운로드는 로그인이 필요했고 본선은 다운로드 기간이 종료되어 있었습니다. 이 저장소의 재구현 모델은 원본 데이터로 평가하기 전입니다.
 
-## 학습과 검증
+## 모델링 비교
 
-1. **입력 검증** · 단계별 공정 변수 수와 컬럼 이름, 제품 ID 중복, 타깃을 검사합니다. 제품 ID는 결과를 다시 연결하는 키로 사용합니다. 온라인 데이터에서는 시각을 시간대와 요일로 바꿉니다.
-2. **직접 분류** · `LINE`과 `PRODUCT_CODE`를 범주형 입력으로 사용하는 CatBoost 분류기를 학습합니다. 공정 센서의 결측값은 CatBoost에서 처리합니다.
-3. **회귀 → 분류** · 학습 구간에서 교차 검증 폴드별로 `Y_Quality`를 예측합니다. 각 행은 그 행을 보지 않은 회귀 모델의 예측값을 받습니다. 검증과 추론에서는 해당 학습 구간에서 학습한 회귀 모델의 추정값을 분류기에 전달합니다.
-4. **동일 조건 비교** · 두 모델을 같은 층화 홀드아웃(검증 25%, seed 42)에서 비교합니다. 출력에 사용할 모델은 `--model`로 지정하고, 비교가 끝나면 해당 모델을 전체 학습 데이터로 다시 학습합니다.
+| 접근 | 코드와 검증 |
+| --- | --- |
+| 공식 베이스라인 재구현 | `baseline` · 예선 RandomForest, 본선 Decision Tree |
+| CatBoost 직접 분류 | `direct` · 센서와 라인·제품의 범주를 사용해 등급 예측 |
+| 회귀 → 분류 스태킹 | `stack` · Out-of-Fold 품질 추정값을 등급 분류에 추가 |
+| 예선 Private 1위에서 착안한 실험 | `--compare-hybrid` · 전체 회귀의 등급 변환과 두 라인 특화 분류기를 적용한 결과 비교 |
 
-라인과 제품 코드별 결과를 볼 때는 클래스별 표본 수도 함께 확인합니다. 실제 공정 적용을 검토할 때는 예선 데이터의 시간 순서 분할과 미관측 라인·제품에 대한 별도 검증이 필요합니다. 표본과 분포가 다른 실제 공정의 성능은 별도의 검증으로 측정해야 합니다.
+베이스라인부터 같은 층화 홀드아웃에서 비교합니다. 검증 결과는 Macro-F1, 클래스별 Recall과 표본 수, 혼동행렬로 확인합니다. [공식 코드·1위 팀 풀이와 모델링 인사이트](docs/modeling.md)
 
 ## 품질 검토 Agent
 
@@ -36,7 +38,7 @@
 
 | 명령 | 근거 | 결과 |
 | --- | --- | --- |
-| `summary` | 검증 보고서 | 두 모델의 Macro-F1과 클래스별 Recall·혼동행렬 |
+| `summary` | 검증 보고서 | 비교 모델별 Macro-F1과 클래스별 Recall·혼동행렬 |
 | `group` | 라인 또는 제품 코드별 검증 통계 | 건수, 등급별 표본 수, 관측되지 않은 등급 |
 | `product` | 제품별 예측 등급과 모델 점수 | 기준 미달·초과 예측 또는 낮은 모델 점수에 대한 검토 플래그 |
 
@@ -48,9 +50,11 @@ Python 3.10 이상이 필요합니다. 이용 조건상 사용할 수 있는 단
 
 ```bash
 python -m pip install -r requirements.txt
-python quality_model.py --phase 236055 --data-dir data/236055 --out runs/236055
-python quality_model.py --phase 236080 --data-dir data/236080 --out runs/236080 --model stack
+python quality_model.py --phase 236055 --data-dir data/236055 --out runs/236055 --model baseline --compare-hybrid
+python quality_model.py --phase 236080 --data-dir data/236080 --out runs/236080 --model baseline
 ```
+
+`--model`은 `predictions.csv`에 기록할 모델을 선택합니다. `baseline`, `direct`, `stack`의 검증 수치는 어느 모델을 선택해도 함께 기록됩니다. 예선의 `--compare-hybrid`는 라인 특화 비교 결과를 검증 보고서에 추가합니다.
 
 학습을 마친 뒤 예선 결과에서 모델 비교 요약과 라인별 검증 통계를 조회할 수 있습니다. 제품 조회 시에는 `predictions.csv`에 있는 제품 ID를 입력합니다.
 
@@ -65,4 +69,5 @@ python quality_agent.py --artifacts runs/236055 product "<PRODUCT_ID>"
 ## 코드
 
 - [`quality_model.py`](quality_model.py) · 입력 확인, 분류와 스태킹, 검증·추론 결과 저장
+- [`reference_models.py`](reference_models.py) · 단계별 기준 모델과 예선 라인 특화 비교
 - [`quality_agent.py`](quality_agent.py) · 성능 비교, 그룹별 조회와 제품별 검토 플래그

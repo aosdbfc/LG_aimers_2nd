@@ -1,4 +1,4 @@
-"""Train and evaluate two multiclass models for LG Aimers 2."""
+"""Compare multiclass models for LG Aimers 2 and export review artifacts."""
 import argparse
 import json
 from pathlib import Path
@@ -9,6 +9,8 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import confusion_matrix, f1_score, recall_score
 from sklearn.model_selection import StratifiedKFold, train_test_split
+
+from reference_models import compare_line_specialist, fit_baseline
 
 SEED = 42
 LABELS = (0, 1, 2)
@@ -93,10 +95,10 @@ def features(train, test, phase, demo):
     return matrices
 
 
-def make_estimator(estimator, iterations):
+def make_estimator(estimator, iterations, cat_features=GROUPS):
     return estimator(
         iterations=iterations, depth=6, learning_rate=0.08,
-        cat_features=GROUPS, random_seed=SEED, verbose=False,
+        cat_features=cat_features, random_seed=SEED, verbose=False,
         allow_writing_files=False, thread_count=2, one_hot_max_size=16, border_count=32,
     )
 
@@ -129,8 +131,11 @@ def predict_stack(model, x):
     )
 
 
-def metrics(y, probabilities):
-    predictions = np.asarray(LABELS)[probabilities.argmax(axis=1)]
+def predicted_labels(probabilities):
+    return np.asarray(LABELS)[probabilities.argmax(axis=1)]
+
+
+def metrics(y, predictions):
     by_class = y.value_counts()
     return {
         "rows": len(y),
@@ -165,7 +170,12 @@ def run(args):
     direct = make_estimator(CatBoostClassifier, args.iterations)
     direct.fit(x_fit, y_fit)
     stack = fit_stack(x_fit, y_fit, quality.iloc[fit_idx], args.iterations)
-    validation = {"direct": direct.predict_proba(x_val, thread_count=2), "stack": predict_stack(stack, x_val)}
+    baseline = fit_baseline(x_fit, y_fit, args.phase)
+    validation = {
+        "baseline": predicted_labels(baseline.predict_proba(x_val)),
+        "direct": predicted_labels(direct.predict_proba(x_val, thread_count=2)),
+        "stack": predicted_labels(predict_stack(stack, x_val)),
+    }
     report = {
         "dataset": "synthetic_demo" if demo else "dacon_local",
         "phase": args.phase,
@@ -178,21 +188,41 @@ def run(args):
             "process_variables": sum(name.startswith("X_") for name in x),
             "train_class_count": {str(label): int((y == label).sum()) for label in LABELS},
         },
-        "models": {name: metrics(y_val, probs) for name, probs in validation.items()},
+        "models": {name: metrics(y_val, labels) for name, labels in validation.items()},
         "groups": [],
     }
+    if args.compare_hybrid:
+        threshold, hybrid, details = compare_line_specialist(
+            x_fit, y_fit, quality.iloc[fit_idx], x_val,
+            make_estimator(CatBoostRegressor, args.iterations),
+            make_estimator(CatBoostClassifier, args.iterations, cat_features=[]),
+        )
+        comparison = {"quality_threshold": threshold, "line_hybrid": hybrid}
+        report["models"].update({name: metrics(y_val, labels) for name, labels in comparison.items()})
+        details["validation_by_line"] = {}
+        for line in details["lines"]:
+            positions = np.flatnonzero(x_val["LINE"].eq(line).to_numpy())
+            if positions.size:
+                details["validation_by_line"][line] = {
+                    name: metrics(y_val.iloc[positions], labels[positions])
+                    for name, labels in comparison.items()
+                }
+        report["line_specialist"] = details
+
     for group in GROUPS:
         for value, positions in x_val.groupby(group, sort=True).indices.items():
             group_metrics = metrics(y_val.iloc[positions], validation[args.model][positions])
             report["groups"].append({"field": group, "value": str(value), **group_metrics})
 
-    if args.model == "direct":
+    if args.model == "baseline":
+        probabilities = fit_baseline(x, y, args.phase).predict_proba(x_test)
+    elif args.model == "direct":
         direct.fit(x, y)
         probabilities = direct.predict_proba(x_test, thread_count=2)
     else:
         probabilities = predict_stack(fit_stack(x, y, quality, args.iterations), x_test)
     predictions = test[[ID, *GROUPS]].copy()
-    predictions[TARGET] = np.asarray(LABELS)[probabilities.argmax(axis=1)]
+    predictions[TARGET] = predicted_labels(probabilities)
     for label in LABELS:
         predictions[f"p_{label}"] = probabilities[:, label]
 
@@ -212,9 +242,12 @@ def main():
     data.add_argument("--demo", action="store_true")
     data.add_argument("--data-dir", type=Path)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--model", choices=["direct", "stack"], default="direct")
+    parser.add_argument("--model", choices=["baseline", "direct", "stack"], default="direct")
+    parser.add_argument("--compare-hybrid", action="store_true", help="Compare online line-specific models")
     parser.add_argument("--iterations", type=int, help="Defaults to 20 in demo mode and 160 with local data")
     args = parser.parse_args()
+    if args.compare_hybrid and (args.phase != "236055" or args.demo):
+        parser.error("--compare-hybrid requires local online-stage data (--phase 236055 --data-dir)")
     if args.iterations is None:
         args.iterations = 20 if args.demo else 160
     if args.iterations < 1:
