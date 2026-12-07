@@ -15,7 +15,7 @@ def fit_baseline(x, y, phase):
     """Fit a stage-specific baseline with train-only categorical encoding."""
     sensors = [name for name in x if name.startswith("X_")]
     preprocess = ColumnTransformer([
-        ("sensors", SimpleImputer(strategy="constant", fill_value=0), sensors),
+        ("sensors", SimpleImputer(strategy="constant", fill_value=0, keep_empty_features=True), sensors),
         ("categories", OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1),
          CATEGORY_COLUMNS),
     ])
